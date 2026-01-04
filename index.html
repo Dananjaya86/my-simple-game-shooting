@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Arcade Shooter – Ultimate FX</title>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#000;color:#0ff;font-family:'Press Start 2P',monospace;overflow:hidden}
+canvas{display:block;margin:auto;border:3px solid #0ff;background:#050505}
+#home,#result,#pause,#difficulty{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;background:rgba(0,0,0,.95);z-index:5}
+#ui{position:fixed;top:10px;left:10px;font-size:12px;line-height:1.6}
+#reloadMsg{position:fixed;top:60px;left:50%;transform:translateX(-50%);color:red;display:none;animation:blink .6s infinite}
+@keyframes blink{50%{opacity:0}}
+button{padding:12px 26px;font-family:inherit;cursor:pointer;background:#0ff;border:none;border-radius:8px;margin:6px}
+</style>
+</head>
+<body>
+
+<div id="home"><h1>ARCADE SHOOTER</h1><button onclick="showDifficulty()">START</button></div>
+<div id="difficulty" style="display:none"><h2>Select Difficulty</h2><button onclick="setDifficulty('easy')">EASY</button><button onclick="setDifficulty('hard')">HARD</button></div>
+<div id="pause" style="display:none"><h1>PAUSED</h1><button onclick="togglePause()">RESUME</button></div>
+<div id="result" style="display:none"></div>
+
+<canvas id="game" width="800" height="500" style="display:none"></canvas>
+<div id="ui"></div>
+<div id="reloadMsg">RELOAD (ENTER)</div>
+
+<script>
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+let level=1,maxLevel=5,lives=3,score=0,ammo=8,maxAmmo=8,paused=false;
+let bullets=[],enemies=[],enemyBullets=[],civilians=[],particles=[],explosions=[];
+let difficulty='easy';
+let player={x:380,y:420,w:40,h:40,hp:100};
+
+// IMAGES
+const imgPlayer=new Image();imgPlayer.src='https://i.imgur.com/2WZtOD6.png';
+const imgEnemy=new Image();imgEnemy.src='https://i.imgur.com/ExdKOOz.png';
+const imgBoss=new Image();imgBoss.src='https://i.imgur.com/5cX1Z6L.png';
+const imgCivilian=new Image();imgCivilian.src='https://i.imgur.com/6bX7f5C.png';
+const imgBullet=new Image();imgBullet.src='https://i.imgur.com/9z0R4yY.png';
+
+function showDifficulty(){ document.getElementById('home').style.display='none'; document.getElementById('difficulty').style.display='flex'; }
+function setDifficulty(d){ difficulty=d; document.getElementById('difficulty').style.display='none'; startGame(); }
+
+function startGame(){ canvas.style.display='block'; spawnLevel(); loop(); }
+
+function glow(color, blur=15){
+ctx.shadowColor = color;
+ctx.shadowBlur = blur;
+}
+
+
+function resetGlow(){
+ctx.shadowBlur = 0;
+}
+
+function spawnLevel(){ bullets=[];enemyBullets=[];civilians=[];ammo=maxAmmo; enemies=[];
+ let mult=difficulty==='hard'?1.5:1;
+ if(level===maxLevel){ enemies.push({x:320,y:50,w:120,h:120,hp:60*mult,boss:true,dx:3*mult,phase:1,shootDelay:0}); }
+ else for(let i=0;i<level+2;i++) enemies.push({x:80+i*120,y:60,w:40,h:40,hp:12*mult,dx:(2+level)*mult});
+ for(let i=0;i<2;i++) civilians.push({x:Math.random()*760,y:-Math.random()*300,w:30,h:30}); }
+
+function shoot(){ if(ammo<=0){reloadMsg.style.display='block';return;} ammo--; bullets.push({x:player.x+18,y:player.y}); reloadMsg.style.display='none'; }
+function reloadAmmo(){ ammo=maxAmmo; reloadMsg.style.display='none'; }
+function togglePause(){ paused=!paused; document.getElementById('pause').style.display=paused?'flex':'none'; }
+
+function hit(a,b){return a&&b&&a.x<b.x+b.w&&a.x+10>b.x&&a.y<b.y+b.h&&a.y+10>b.y}
+
+canvas.addEventListener('mousemove',e=>player.x=Math.max(0,Math.min(760,e.offsetX-player.w/2)));
+canvas.addEventListener('mousedown',shoot);
+window.addEventListener('keydown',e=>{ if(e.code==='Enter') reloadAmmo(); if(e.code==='Escape') togglePause(); });
+
+function spawnParticles(x,y,color){ for(let i=0;i<20;i++) particles.push({x,y,dx:(Math.random()-0.5)*6,dy:(Math.random()-0.5)*6,a:1,color}); }
+
+function update(){ if(paused) return;
+ bullets.forEach(b=>b.y-=8);
+ enemyBullets.forEach(b=>b.y+=6);
+ civilians.forEach(c=>c.y+=1+level);
+ particles.forEach(p=>{p.x+=p.dx;p.y+=p.dy;p.a-=0.03});
+ particles=particles.filter(p=>p.a>0);
+ enemies.forEach(e=>{ e.x+=e.dx; if(e.x<0||e.x>760)e.dx*=-1;
+ if(e.boss){ if(e.hp<40)e.phase=2; if(e.hp<20)e.phase=3;
+ let rate=e.phase===3?0.05:e.phase===2?0.03:0.02;
+ if(Math.random()<rate) enemyBullets.push({x:e.x+e.w/2,y:e.y+e.h}); }
+ else if(Math.random()<0.02) enemyBullets.push({x:e.x+e.w/2,y:e.y+e.h}); });
+ bullets.forEach((b,i)=>{ enemies.forEach((e,ei)=>{ if(hit(b,e)){ bullets.splice(i,1); e.hp--; spawnParticles(e.x,e.y,'orange'); if(e.hp<=0){spawnParticles(e.x,e.y,'red'); enemies.splice(ei,1); score+=50;} }}); civilians.forEach(c=>{ if(hit(b,c)) end(false); }); });
+ enemyBullets.forEach((b,i)=>{ if(hit(b,player)){ enemyBullets.splice(i,1); lives--; if(lives<=0) end(false); }});
+ if(enemies.length===0) nextLevel(); }
+
+function draw(){
+ctx.clearRect(0,0,800,500);
+
+
+// PLAYER
+glow('#00ffff',20);
+ctx.drawImage(imgPlayer,player.x,player.y,40,40);
+resetGlow();
+
+
+// PLAYER BULLETS
+bullets.forEach(b=>{
+glow('#00ffff',18);
+ctx.fillStyle='#00ffff';
+ctx.fillRect(b.x,b.y,6,12);
+resetGlow();
+});
+
+
+// ENEMY BULLETS
+enemyBullets.forEach(b=>{
+glow('red',20);
+ctx.fillStyle = Math.random()>0.5?'#ff0000':'#ff6600';
+ctx.fillRect(b.x,b.y,6,12);
+resetGlow();
+});
+
+
+// ENEMIES + HP BAR
+enemies.forEach(e=>{
+glow(e.boss?'purple':'red',15);
+ctx.drawImage(e.boss?imgBoss:imgEnemy,e.x,e.y,e.w,e.h);
+resetGlow();
+
+
+ctx.fillStyle='red';
+ctx.fillRect(e.x,e.y-8,e.w,4);
+ctx.fillStyle='lime';
+ctx.fillRect(e.x,e.y-8,e.w*(e.hp/(e.boss?60:12)),4);
+});
+
+
+// CIVILIANS (WARNING OBJECT)
+civilians.forEach(c=>{
+glow('#ffe066',15);
+ctx.globalAlpha = 0.6 + Math.sin(Date.now()/300)*0.4;
+ctx.drawImage(imgCivilian,c.x,c.y,30,30);
+ctx.globalAlpha = 1;
+resetGlow();
+});
+
+
+// PARTICLES / EXPLOSIONS
+particles.forEach(p=>{
+ctx.globalAlpha=p.a;
+ctx.fillStyle=p.color;
+ctx.beginPath();
+ctx.arc(p.x,p.y,4,0,Math.PI*2);
+ctx.fill();
+ctx.globalAlpha=1;
+});
+
+
+document.getElementById('ui').innerHTML=
+`Level:${level} Lives:${lives} Ammo:${ammo} Score:${score} Mode:${difficulty}`;
+}
+
+function nextLevel(){ level++; if(level>maxLevel) end(true); else spawnLevel(); }
+function end(win){ document.getElementById('result').style.display='flex'; document.getElementById('result').innerHTML=win?'<h1>YOU WIN</h1>':'<h1>YOU LOSS</h1>'; canvas.style.display='none'; }
+
+function loop(){ update(); draw(); requestAnimationFrame(loop); }
+</script>
+</body>
+</html>
